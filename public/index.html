@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>십이장기</title>
+  <meta name="description" content="가로 4칸, 세로 3칸 판에서 두는 십이장기. 한 화면 대전, AI 대전, 온라인 대전. 3판 2선승.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="preload" href="/fonts/hanja-900.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/vendor/phosphor/style.css">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='10' fill='%23b3262d'/%3E%3Ctext x='32' y='45' font-size='36' text-anchor='middle' fill='%23f4f1ea' font-family='serif' font-weight='900'%3E%E7%8E%8B%3C/text%3E%3C/svg%3E">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <!-- 첫 화면 -->
+  <main id="home" class="home">
+    <header class="home-bar">
+      <span class="wordmark"><span class="hanja">將</span>십이장기</span>
+      <div class="bar-actions">
+        <button class="icon-btn" data-action="rules" aria-label="규칙 보기"><i class="ph-bold ph-book-open-text"></i></button>
+        <button class="icon-btn" data-action="theme" aria-label="화면 밝기 바꾸기"><i class="ph-bold ph-moon"></i></button>
+      </div>
+    </header>
+
+    <section class="home-main">
+      <div class="home-intro">
+        <h1>열두 칸 위의<br>작은 장기</h1>
+        <p class="lede">잡은 말을 내 말로 되살려 쓰는 장기예요. 한 턴은 60초, 먼저 두 판을 이기면 승리합니다.</p>
+        <div class="preview" aria-hidden="true">
+          <div class="board board--preview" id="preview-board"></div>
+        </div>
+      </div>
+
+      <div class="modes">
+        <article class="mode">
+          <div class="mode-head">
+            <i class="ph-bold ph-users-three"></i>
+            <div>
+              <h2>한 화면에서 둘이</h2>
+              <p>한 기기로 번갈아 둬요.</p>
+            </div>
+          </div>
+          <button class="btn btn-primary" data-action="start-local">시작</button>
+        </article>
+
+        <article class="mode">
+          <div class="mode-head">
+            <i class="ph-bold ph-robot"></i>
+            <div>
+              <h2>AI와 대결</h2>
+              <p>나는 홍, AI는 녹이에요.</p>
+            </div>
+          </div>
+          <div class="mode-row">
+            <div class="segmented" role="radiogroup" aria-label="AI 난이도">
+              <button role="radio" aria-checked="false" data-level="easy">쉬움</button>
+              <button role="radio" aria-checked="true" data-level="normal">보통</button>
+              <button role="radio" aria-checked="false" data-level="hard">어려움</button>
+            </div>
+            <button class="btn btn-primary" data-action="start-ai">시작</button>
+          </div>
+        </article>
+
+        <article class="mode mode--online">
+          <div class="mode-head">
+            <i class="ph-bold ph-globe-simple"></i>
+            <div>
+              <h2>온라인 대전</h2>
+              <p>방을 만들고 링크를 보내거나, 받은 코드로 들어가요.</p>
+            </div>
+          </div>
+          <form class="online-form" id="online-form" novalidate>
+            <label class="field">
+              <span>내 이름</span>
+              <input id="name-input" name="name" maxlength="12" autocomplete="nickname" placeholder="예: 장기왕">
+            </label>
+            <div class="online-actions">
+              <button type="button" class="btn btn-primary" data-action="create-room">방 만들기</button>
+              <div class="join">
+                <label class="field field--code">
+                  <span>방 코드</span>
+                  <input id="code-input" name="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD">
+                </label>
+                <button type="submit" class="btn btn-ghost">참가</button>
+              </div>
+            </div>
+            <p class="form-error" id="online-error" role="alert"></p>
+          </form>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- 게임 화면 -->
+  <main id="game" class="game" hidden>
+    <header class="game-bar">
+      <button class="icon-btn" data-action="home" aria-label="처음 화면으로"><i class="ph-bold ph-arrow-left"></i></button>
+      <div class="round-info">
+        <span id="round-label">1판</span>
+        <span class="score" id="score-label">0 : 0</span>
+      </div>
+      <div class="bar-actions">
+        <button class="icon-btn" data-action="orient" aria-label="세로 판으로 바꾸기"><i class="ph-bold ph-arrows-vertical"></i></button>
+        <button class="icon-btn" data-action="sound" aria-label="효과음 끄기"><i class="ph-bold ph-speaker-high"></i></button>
+        <button class="icon-btn" data-action="rules" aria-label="규칙 보기"><i class="ph-bold ph-book-open-text"></i></button>
+        <button class="icon-btn" data-action="theme" aria-label="화면 밝기 바꾸기"><i class="ph-bold ph-moon"></i></button>
+      </div>
+    </header>
+
+    <section class="table">
+      <aside class="side" data-side="0"></aside>
+      <div class="board-area">
+        <div class="board" id="board" role="grid" aria-label="십이장기 판"></div>
+        <p class="status" id="status" aria-live="polite"></p>
+      </div>
+      <aside class="side" data-side="1"></aside>
+    </section>
+  </main>
+
+  <!-- 판 결과, 경기 결과, 방 대기 -->
+  <div class="overlay" id="overlay" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div id="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- 규칙 -->
+  <dialog class="rules" id="rules">
+    <form method="dialog" class="rules-head">
+      <h2>규칙</h2>
+      <button class="icon-btn" aria-label="닫기"><i class="ph-bold ph-x"></i></button>
+    </form>
+    <div class="rules-body">
+      <div class="rules-pieces" id="rules-pieces"></div>
+      <ul class="rules-list">
+        <li>판은 가로 4칸, 세로 3칸이에요. 각자 바로 앞 세로 3칸이 자기 진영입니다.</li>
+        <li>내 차례에는 말 하나를 한 칸 움직이거나, 포로 하나를 내려놓아요.</li>
+        <li>상대 말을 잡으면 포로가 되고, 다음 턴부터 내 말로 쓸 수 있어요. 포로는 빈칸에만, 상대 진영이 아닌 곳에만 놓을 수 있어요.</li>
+        <li>자(子)가 상대 진영에 들어가면 후(侯)로 뒤집혀요. 후를 잡아 오면 다시 자로 써요.</li>
+        <li>상대 왕(王)을 잡으면 이겨요. 내 왕이 상대 진영에 들어가 내 차례가 다시 올 때까지 버텨도 이겨요.</li>
+        <li>같은 국면(판, 포로, 차례가 모두 같음)이 세 번 나오면 그 판은 무승부예요. 점수 없이 선후공을 바꿔 다음 판을 둬요.</li>
+        <li>한 턴은 60초예요. 시간을 넘기면 그 판은 져요. 판마다 한 번, 내 차례에 +60초를 쓸 수 있어요.</li>
+        <li>먼저 두 판을 이기면 경기에서 이겨요. 이 게임은 후공이 유리해서, 1판 선공은 무작위로 정하고 2판은 선후공을 바꿔요. 3판은 2판에 진 쪽이 후공을 가져가요.</li>
+      </ul>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
