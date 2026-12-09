@@ -1,0 +1,17 @@
+{
+  "name": "twelve-janggi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "3판 2선승 십이장기 웹 게임 (한 화면 대전, AI 대전, 온라인 대전)",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@phosphor-icons/web": "^2.1.1",
+    "ws": "^8.18.0"
+  }
+}
