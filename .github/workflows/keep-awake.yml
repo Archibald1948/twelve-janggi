@@ -1,0 +1,19 @@
+# Render 무료 플랜은 15분 동안 접속이 없으면 서버가 잠든다.
+# 10분마다 상태 확인 주소를 불러서 깨워 둔다.
+name: keep-awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 서버 깨우기
+        run: |
+          curl --fail --silent --show-error --max-time 90 \
+            --retry 3 --retry-delay 10 --retry-all-errors \
+            https://twelve-janggi.onrender.com/healthz
