@@ -1,0 +1,14 @@
+# Render 배포 설정 (Blueprint)
+# 서버 하나가 화면 파일과 온라인 대전(WebSocket /ws)을 함께 처리한다.
+services:
+  - type: web
+    name: twelve-janggi
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
