@@ -22,6 +22,8 @@ function currentTheme() {
 function applyTheme() {
   const t = currentTheme();
   document.documentElement.dataset.theme = t;
+  // 앱으로 설치했을 때 상태 표시줄 색도 화면 밝기에 맞춘다
+  for (const m of $$('meta[name="theme-color"]')) m.content = t === 'dark' ? '#121614' : '#e4e6e2';
   for (const b of $$('[data-action="theme"] i')) {
     b.className = `ph-bold ${t === 'dark' ? 'ph-sun' : 'ph-moon'}`;
   }
