@@ -1,0 +1,17 @@
+{
+  "name": "십이장기",
+  "short_name": "십이장기",
+  "description": "가로 4칸, 세로 3칸 판에서 두는 십이장기. 한 화면 대전, AI 대전, 온라인 대전.",
+  "lang": "ko",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#e4e6e2",
+  "theme_color": "#e4e6e2",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
