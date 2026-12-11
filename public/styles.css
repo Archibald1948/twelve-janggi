@@ -216,6 +216,10 @@ button { cursor: pointer; }
 }
 .mode + .mode { border-top: 1px solid var(--line); }
 .mode--online { flex-direction: column; align-items: stretch; }
+/* 고를 것이 두 줄 이상인 모드: 설명 아래에 고르기 단추를 둔다 */
+.mode--stack { flex-direction: column; align-items: stretch; }
+.mode--stack .mode-row { justify-content: flex-start; }
+.mode--stack .mode-row > .btn { margin-left: auto; }
 
 .mode-head { display: flex; gap: 14px; align-items: flex-start; min-width: 0; }
 .mode-head > i {
@@ -245,6 +249,21 @@ button { cursor: pointer; }
   font-weight: 600;
   transition: background-color 160ms ease, color 160ms ease;
 }
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.segmented button { white-space: nowrap; }
+.segmented button:disabled { opacity: 0.4; cursor: not-allowed; }
+.seg-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--red);
+}
+.seg-dot[data-team='1'] { background: var(--green); }
 .segmented button[aria-checked='true'] {
   background: var(--surface);
   color: var(--ink);
@@ -494,6 +513,44 @@ html.in-game, html.in-game body { overflow: hidden; overscroll-behavior: none; }
   line-height: 1.5;
 }
 .status strong { color: var(--ink); }
+
+/* 연습: 복기 화살표와 무르기 */
+.practice-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+}
+.replay {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.replay .icon-btn { width: 36px; height: 36px; font-size: 18px; color: var(--ink); }
+.replay .icon-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.ply-count {
+  min-width: 64px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.practice-actions { display: flex; gap: 8px; }
+.practice-actions .btn { height: 42px; padding: 0 14px; font-size: 14px; }
+@media (hover: hover) and (pointer: fine) {
+  .replay .icon-btn:hover:not(:disabled) { background: var(--surface); }
+}
+/* 연습에는 시계, 이긴 판, +60초, 기권이 없다 */
+.game[data-mode='practice'] .clock,
+.game[data-mode='practice'] .wins,
+.game[data-mode='practice'] .side-actions,
+.game[data-mode='practice'] .score { display: none; }
+.game[data-mode='practice'][data-compact] .side { grid-template-areas: 'head head' 'hand hand'; }
 .status .warn { color: var(--red); }
 :root[data-theme='dark'] .status .warn { color: #e0676c; }
 
@@ -814,6 +871,9 @@ html.in-game, html.in-game body { overflow: hidden; overscroll-behavior: none; }
   .mode-row .segmented { flex: 1; }
   .mode-row .segmented button { flex: 1; }
   .mode-row .btn { width: 100%; }
+  .mode--stack .mode-row > .btn { margin-left: 0; }
+  /* 고르기 단추가 두 개면 한 줄씩 꽉 채운다 */
+  .mode--stack .mode-row .segmented { flex: 1 1 100%; }
   .online-actions { grid-template-columns: 1fr; }
   .online-actions > .btn { width: 100%; }
   .join { justify-content: stretch; }
@@ -840,6 +900,9 @@ html.in-game, html.in-game body { overflow: hidden; overscroll-behavior: none; }
   .game[data-compact] .order-tag { padding: 1px 6px; font-size: 11px; }
   .game[data-compact] .board-area { gap: 6px; }
   .game[data-compact] .status { min-height: 0; font-size: 13px; line-height: 1.4; }
+  .game[data-compact] .practice-bar { gap: 6px 8px; }
+  .game[data-compact] .replay .icon-btn { width: 32px; height: 32px; }
+  .game[data-compact] .practice-actions .btn { height: 36px; padding: 0 10px; font-size: 13px; }
 }
 
 /* 높이가 낮은 화면 (가로로 눕힌 폰 등) */
@@ -855,6 +918,8 @@ html.in-game, html.in-game body { overflow: hidden; overscroll-behavior: none; }
   .side-actions .btn { height: 34px; padding: 0 10px; font-size: 13px; }
   .board-area { gap: 8px; }
   .status { min-height: 0; font-size: 13px; }
+  .replay .icon-btn { width: 32px; height: 32px; }
+  .practice-actions .btn { height: 34px; padding: 0 10px; font-size: 13px; }
 }
 @media (max-height: 560px) and (max-width: 960px) {
   .table { grid-template-columns: minmax(150px, 190px) auto minmax(150px, 190px); }
