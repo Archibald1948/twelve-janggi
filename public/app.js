@@ -1,6 +1,6 @@
 import {
   GLYPH, NAME, CELLS, STEPS, xy, screenSteps, targetsFrom, dropTargets,
-  kingInvading, findKing, attackedBy, createGame,
+  kingInvading, findKing, attackedBy, createGame, applyMove, isLegal,
 } from '/shared/rules.js';
 import {
   createMatch, play, tick, useBonus, resignRound, remaining, nextFirst, REASON_TEXT,
@@ -43,8 +43,8 @@ let orient = localStorage.getItem('tj-orient') ?? (portraitQuery.matches ? 'v' :
 
 function view() {
   const v = orient === 'v';
-  // 아래쪽에 오는 사람: 온라인은 나, 그 밖은 홍
-  const bottom = ctl?.mode === 'online' ? ctl.you : 0;
+  // 아래쪽에 오는 사람: 내 색이 있으면 나(온라인, AI), 없으면 홍
+  const bottom = ctl?.me ?? 0;
   return {
     v,
     bottom,
@@ -208,43 +208,70 @@ function renderPreview() {
 
 // ───────────── 한 화면 / AI 진행 ─────────────
 
-function createLocal(mode, level) {
-  let m = createMatch({ now: Date.now(), firstPlayer: Math.random() < 0.5 ? 0 : 1 });
-  const names = mode === 'ai' ? ['나', `AI (${LEVEL_LABEL[level]})`] : ['홍', '녹'];
-  let worker = null;
+// AI 수 읽기는 Worker에서 한다. 너무 빨리 두면 무슨 수를 뒀는지 따라가기 어려워서 최소 생각 시간을 둔다.
+// onMove(move, key)는 마지막으로 부탁한 수만 받는다.
+function createAiRunner(level, onMove) {
+  const worker = new Worker('/ai-worker.js', { type: 'module' });
   let job = null;
   let seq = 0;
-
-  if (mode === 'ai') {
-    worker = new Worker('/ai-worker.js', { type: 'module' });
-    worker.onmessage = (e) => {
-      const { job: id, move } = e.data;
+  worker.onmessage = (e) => {
+    const { job: id, move } = e.data;
+    if (!job || job.id !== id) return;
+    const wait = Math.max(0, job.minAt - Date.now());
+    setTimeout(() => {
       if (!job || job.id !== id) return;
-      const wait = Math.max(0, job.minAt - Date.now());
-      setTimeout(() => {
-        if (!job || job.id !== id) return;
-        job = null;
-        if (move && play(m, 1, move, Date.now()).ok) render();
-      }, wait);
-    };
-  }
+      const { key } = job;
+      job = null;
+      if (move) onMove(move, key);
+    }, wait);
+  };
+  return {
+    ask(game, key) {
+      if (job && job.key === key) return;
+      job = { id: ++seq, key, minAt: Date.now() + 550 + Math.random() * 450 };
+      worker.postMessage({ job: job.id, game, level });
+    },
+    cancel() {
+      job = null;
+    },
+    destroy() {
+      job = null;
+      worker.terminate();
+    },
+  };
+}
+
+function aiNames(level, side) {
+  const names = [];
+  names[side] = '나';
+  names[1 - side] = `AI (${LEVEL_LABEL[level]})`;
+  return names;
+}
+
+// mode: 'local'(한 화면 둘이) | 'ai'. side: AI 대결에서 내 색 (0 홍, 1 녹)
+function createLocal(mode, level, side = 0) {
+  let m = createMatch({ now: Date.now(), firstPlayer: Math.random() < 0.5 ? 0 : 1 });
+  const ai = mode === 'ai' ? 1 - side : null;
+  const names = mode === 'ai' ? aiNames(level, side) : ['홍', '녹'];
+  const runner = mode === 'ai'
+    ? createAiRunner(level, (move, key) => {
+      if (key === `${m.round}:${m.game.ply}` && play(m, ai, move, Date.now()).ok) render();
+    })
+    : null;
 
   function maybeAi() {
-    if (!worker || m.phase !== 'playing' || m.game.turn !== 1) return;
-    const key = `${m.round}:${m.game.ply}`;
-    if (job && job.key === key) return;
-    // 너무 빨리 두면 무슨 수를 뒀는지 따라가기 어려워서 최소 생각 시간을 둔다
-    job = { id: ++seq, key, minAt: Date.now() + 550 + Math.random() * 450 };
-    worker.postMessage({ job: job.id, game: m.game, level });
+    if (!runner || m.phase !== 'playing' || m.game.turn !== ai) return;
+    runner.ask(m.game, `${m.round}:${m.game.ply}`);
   }
 
   return {
     mode,
     names,
+    me: mode === 'ai' ? side : null,
     get match() { return m; },
     now: () => Date.now(),
-    controls: (p) => mode === 'local' || p === 0,
-    thinking: () => mode === 'ai' && m.phase === 'playing' && m.game.turn === 1,
+    controls: (p) => mode === 'local' || p === side,
+    thinking: () => mode === 'ai' && m.phase === 'playing' && m.game.turn === ai,
     move(mv) {
       const r = play(m, m.game.turn, mv, Date.now());
       if (!r.ok) toast(r.error);
@@ -261,7 +288,7 @@ function createLocal(mode, level) {
     },
     rematch() {
       m = createMatch({ now: Date.now(), firstPlayer: Math.random() < 0.5 ? 0 : 1 });
-      job = null;
+      runner?.cancel();
       render();
     },
     update() {
@@ -269,8 +296,119 @@ function createLocal(mode, level) {
       maybeAi();
     },
     destroy() {
-      worker?.terminate();
-      job = null;
+      runner?.destroy();
+    },
+  };
+}
+
+// ───────────── 연습 ─────────────
+// 시간 제한 없이 한 판. 둔 국면을 모두 쌓아 두고(hist), 지금 보는 국면(at)을 옮겨 가며 복기한다.
+// level이 null이면 혼자 양쪽을 다 둔다.
+
+function createPractice(level, side = 0) {
+  const ai = level ? 1 - side : null;
+  let first;
+  let hist;
+  let at;
+  const last = () => hist[hist.length - 1];
+  const live = () => at === hist.length - 1;
+
+  function reset() {
+    first = Math.random() < 0.5 ? 0 : 1;
+    hist = [createGame(first)];
+    at = 0;
+    runner?.cancel();
+  }
+
+  function push(mv) {
+    if (!isLegal(last(), mv)) return false;
+    hist.push(applyMove(last(), mv));
+    at = hist.length - 1;
+    return true;
+  }
+
+  const runner = ai === null
+    ? null
+    : createAiRunner(level, (move, key) => {
+      // 그사이 무르거나 복기하러 갔으면 버린다
+      if (key !== hist.length || !live() || last().turn !== ai) return;
+      if (push(move)) render();
+    });
+  reset();
+
+  function maybeAi() {
+    if (!runner || !live()) return;
+    const g = last();
+    if (g.winner !== null || g.turn !== ai) return;
+    runner.ask(g, hist.length);
+  }
+
+  // 무르기 한 번에 내 수 하나가 없어진다. AI와 둘 때는 AI가 받아 둔 수까지 같이 없앤다.
+  const undoFloor = () => (ai !== null && hist[0].turn === ai ? 2 : 1);
+
+  return {
+    mode: 'practice',
+    solo: ai === null,
+    names: ai === null ? ['홍', '녹'] : aiNames(level, side),
+    me: ai === null ? null : side,
+    get match() {
+      const g = hist[at];
+      return {
+        practice: true,
+        phase: !live() ? 'review' : g.winner !== null ? 'over' : 'playing',
+        game: g,
+        round: 1,
+        wins: [0, 0],
+        roundFirst: first,
+        repeat: 1,
+        bonusUsed: [true, true],
+        bonusActive: false,
+        results: [],
+        turnStartedAt: 0,
+        turnBudget: 1,
+        nextRoundAt: null,
+      };
+    },
+    get cursor() { return { at, total: hist.length - 1 }; },
+    now: () => Date.now(),
+    controls: (p) => ai === null || p === side,
+    thinking: () => ai !== null && live() && last().winner === null && last().turn === ai,
+    canUndo: () => live() && hist.length > undoFloor(),
+    move(mv) {
+      if (!live()) return;
+      if (!push(mv)) toast('둘 수 없는 수예요.');
+      render();
+    },
+    undo() {
+      if (!this.canUndo()) return;
+      runner?.cancel();
+      hist.pop();
+      while (ai !== null && hist.length > 1 && last().turn === ai) hist.pop();
+      at = hist.length - 1;
+      render();
+    },
+    review(to) {
+      runner?.cancel();
+      at = Math.max(0, Math.min(hist.length - 1, to));
+      render();
+    },
+    // 복기하던 국면부터 다시 둔다. 그 뒤에 둔 수는 버린다.
+    resume() {
+      hist = hist.slice(0, at + 1);
+      runner?.cancel();
+      render();
+    },
+    rematch() {
+      reset();
+      render();
+    },
+    bonus() {},
+    resign() {},
+    update() {
+      maybeAi();
+    },
+    destroy() {
+      runner?.destroy();
     },
   };
 }
@@ -357,6 +495,7 @@ function createOnline(firstMessage) {
     get match() { return snap?.match ?? null; },
     get snap() { return snap; },
     get you() { return snap?.you ?? 0; },
+    get me() { return snap?.you ?? 0; },
     now: () => Date.now() + offset,
     controls: (p) => snap && p === snap.you,
     thinking: () => false,
@@ -486,8 +625,9 @@ function render() {
   // 새 수가 놓였으면 소리
   const plyKey = m ? `${m.round}:${m.game.ply}` : null;
   if (m && lastPlyKey && plyKey !== lastPlyKey && m.game.last && m.game.ply > 0) {
-    const [r0] = lastPlyKey.split(':');
-    if (Number(r0) === m.round) setTimeout(() => sound.place(), reduceMotion.matches ? 0 : 170);
+    const [r0, p0] = lastPlyKey.split(':').map(Number);
+    // 무르거나 복기하며 뒤로 갈 때는 소리 내지 않는다
+    if (r0 === m.round && m.game.ply > p0) setTimeout(() => sound.place(), reduceMotion.matches ? 0 : 170);
   }
   if (plyKey !== lastPlyKey) selected = null;
   lastPlyKey = plyKey;
@@ -496,12 +636,14 @@ function render() {
   const vi = view();
   const game = $('#game');
   game.dataset.orient = vi.v ? 'v' : 'h';
+  game.dataset.mode = ctl.mode;
   game.toggleAttribute('data-compact', tallQuery.matches && (vi.v || narrowQuery.matches));
   applyOrientIcon();
   renderTop(m);
   renderBoard(m, g);
   renderSides(m, g);
   renderStatus(m, g);
+  renderPracticeBar();
   renderOverlay(m);
   fitBoard();
   playFlip(prevRects);
@@ -548,8 +690,30 @@ addEventListener('resize', () => {
 });
 
 function renderTop(m) {
+  if (m?.practice) {
+    $('#round-label').textContent = '연습';
+    $('#score-label').textContent = '';
+    return;
+  }
   $('#round-label').textContent = m ? `${m.round}판` : '대기 중';
   $('#score-label').textContent = m ? `${m.wins[0]} : ${m.wins[1]}` : '0 : 0';
+}
+
+function renderPracticeBar() {
+  const bar = $('#practice-bar');
+  bar.hidden = ctl.mode !== 'practice';
+  if (bar.hidden) return;
+  const { at, total } = ctl.cursor;
+  $('#ply-count').textContent = `${at} / ${total}`;
+  for (const b of $$('[data-review]', bar)) {
+    const back = b.dataset.review === 'first' || b.dataset.review === 'prev';
+    b.disabled = back ? at === 0 : at === total;
+  }
+  const reviewing = at !== total;
+  const undo = $('[data-practice="undo"]', bar);
+  undo.hidden = reviewing;
+  undo.disabled = !ctl.canUndo();
+  $('[data-practice="resume"]', bar).hidden = !reviewing;
 }
 
 function currentTargets(m, g) {
@@ -602,8 +766,7 @@ function renderSides(m, g) {
   const vi = view();
   for (const side of $$('.side')) {
     const p = Number(side.dataset.side);
-    if (vi.v) side.dataset.pos = p === vi.bottom ? 'bottom' : 'top';
-    else side.dataset.pos = p === 1 ? 'top' : 'bottom';
+    side.dataset.pos = p === vi.bottom ? 'bottom' : 'top';
     const flipped = vi.faceToFace && p === vi.top;
     side.classList.toggle('is-flipped', flipped);
     const nameEl = $('.side-name', side);
@@ -664,7 +827,7 @@ function renderSides(m, g) {
     bonus.hidden = !controls;
     const resign = $('.resign-btn', side);
     resign.hidden = !controls;
-    resign.disabled = !playing || (ctl.mode === 'ai' && p !== 0);
+    resign.disabled = !playing;
     $('.bonus-tag', side).hidden = !(playing && m.bonusActive && g.turn === p);
   }
 }
@@ -676,6 +839,18 @@ function renderStatus(m, g) {
     el.innerHTML = '상대가 들어오면 바로 시작해요.';
     return;
   }
+  if (m.phase === 'review') {
+    const { at, total } = ctl.cursor;
+    el.innerHTML = `<strong>복기 중</strong>이에요. ${at === 0 ? '처음 배치' : `${at}수째`}를 보고 있어요.`
+      + `<br>여기서 이어 두거나, 화살표로 ${total}수째까지 넘겨 보세요.`;
+    return;
+  }
+  if (m.phase === 'over') {
+    const r = { winner: g.winner, reason: g.winReason };
+    el.innerHTML = `<strong>${escapeHtml(winnerLabel(r.winner, names))}</strong>. ${reasonLine(r)}`
+      + '<br>무르거나 처음부터 복기해 보세요.';
+    return;
+  }
   if (m.phase !== 'playing') {
     el.textContent = '';
     return;
@@ -683,9 +858,9 @@ function renderStatus(m, g) {
   const turn = g.turn;
   const foe = 1 - turn;
   let who;
-  if (ctl.mode === 'local') who = `<strong>${TEAM[turn]}</strong> 차례예요.`;
+  if (ctl.mode === 'local' || ctl.solo) who = `<strong>${TEAM[turn]}</strong> 차례예요.`;
   else if (ctl.controls(turn)) who = '<strong>내 차례</strong>예요.';
-  else if (ctl.mode === 'ai') who = '<strong>AI</strong>가 생각하는 중이에요.';
+  else if (ctl.mode !== 'online') who = '<strong>AI</strong>가 생각하는 중이에요.';
   else who = `<strong>${escapeHtml(names[turn])}</strong> 님 차례예요.`;
 
   let extra = '';
@@ -777,14 +952,13 @@ function renderOverlay(m) {
 
 function winnerLabel(w, names) {
   if (w === null) return '무승부';
-  if (ctl.mode === 'local') return `${TEAM[w]} 승리`;
-  if (ctl.mode === 'ai') return w === 0 ? '승리' : '패배';
-  return w === ctl.you ? '승리' : `패배`;
+  if (ctl.me === null) return `${TEAM[w]} 승리`;
+  return w === ctl.me ? '승리' : '패배';
 }
 
 function matchTitle(w, names) {
   if (ctl.mode === 'local') return `${TEAM[w]}이 경기를 이겼어요`;
-  if (ctl.mode === 'ai') return w === 0 ? 'AI를 이겼어요' : 'AI가 이겼어요';
+  if (ctl.mode === 'ai') return w === ctl.me ? 'AI를 이겼어요' : 'AI가 이겼어요';
   return w === ctl.you ? '경기에서 이겼어요' : `${names[w]} 님이 이겼어요`;
 }
 
@@ -821,7 +995,7 @@ function renderClocks() {
     const num = $('.clock-num', side);
     const bar = $('.clock-bar span', side);
     if (!num) continue;
-    const active = m && m.phase === 'playing' && m.game.turn === p;
+    const active = m && !m.practice && m.phase === 'playing' && m.game.turn === p;
     if (!active) {
       num.textContent = '1:00';
       side.classList.remove('is-low');
@@ -901,6 +1075,21 @@ $('#game').addEventListener('click', (e) => {
     render();
     return;
   }
+  const rv = e.target.closest('[data-review]');
+  if (rv && ctl?.mode === 'practice') {
+    const { at, total } = ctl.cursor;
+    const to = { first: 0, prev: at - 1, next: at + 1, last: total }[rv.dataset.review];
+    ctl.review(to);
+    return;
+  }
+  const pr = e.target.closest('[data-practice]');
+  if (pr && ctl?.mode === 'practice') {
+    const act = pr.dataset.practice;
+    if (act === 'undo') ctl.undo();
+    else if (act === 'resume') ctl.resume();
+    else if (act === 'restart') ctl.rematch();
+    return;
+  }
   const bonus = e.target.closest('[data-bonus]');
   if (bonus && ctl) {
     ctl.bonus(Number(bonus.dataset.bonus));
@@ -930,6 +1119,12 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && selected) {
     selected = null;
     render();
+  }
+  // 연습: 왼쪽, 오른쪽 화살표로 복기
+  if (ctl?.mode === 'practice' && !$('#game').hidden && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (e.target.closest?.('input, textarea, [role="radio"]')) return;
+    e.preventDefault();
+    ctl.review(ctl.cursor.at + (e.key === 'ArrowLeft' ? -1 : 1));
   }
 });
 
@@ -961,10 +1156,12 @@ document.addEventListener('click', async (e) => {
     case 'start-local':
       start(createLocal('local'));
       break;
-    case 'start-ai': {
-      const level = $('.segmented [aria-checked="true"]').dataset.level;
-      localStorage.setItem('tj-level', level);
-      start(createLocal('ai', level));
+    case 'start-ai':
+      start(createLocal('ai', segValue('ai-level'), Number(segValue('ai-side'))));
+      break;
+    case 'start-practice': {
+      const foe = segValue('pr-foe');
+      start(createPractice(foe === 'solo' ? null : foe, Number(segValue('pr-side'))));
       break;
     }
     case 'create-room': {
@@ -1019,9 +1216,25 @@ function readName() {
   return name;
 }
 
-for (const b of $$('.segmented button')) {
-  b.addEventListener('click', () => {
-    for (const o of $$('.segmented button')) o.setAttribute('aria-checked', String(o === b));
+// 첫 화면 고르기 단추. 고른 값은 다음에 들어와도 남아 있다.
+const segValue = (group) => $(`[data-group="${group}"] [aria-checked="true"]`).dataset.value;
+
+function setSeg(group, value) {
+  const seg = $(`[data-group="${group}"]`);
+  const btns = $$('button', seg);
+  if (!btns.some((b) => b.dataset.value === value)) return;
+  for (const b of btns) b.setAttribute('aria-checked', String(b.dataset.value === value));
+  localStorage.setItem(`tj-${group}`, value);
+  // 혼자 연습할 때는 색을 고를 필요가 없다
+  if (group === 'pr-foe') {
+    for (const b of $$('[data-group="pr-side"] button')) b.disabled = value === 'solo';
+  }
+}
+
+for (const seg of $$('[data-group]')) {
+  seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b && !b.disabled) setSeg(seg.dataset.group, b.dataset.value);
   });
 }
 
@@ -1035,9 +1248,12 @@ function init() {
   applyOrientIcon();
   applySoundIcon();
   $('#name-input').value = localStorage.getItem('tj-name') ?? '';
-  const level = localStorage.getItem('tj-level');
-  if (level) {
-    for (const o of $$('.segmented button')) o.setAttribute('aria-checked', String(o.dataset.level === level));
+  // 예전에 'tj-level'에 저장한 AI 난이도도 이어 쓴다
+  const savedLevel = localStorage.getItem('tj-ai-level') ?? localStorage.getItem('tj-level');
+  if (savedLevel) setSeg('ai-level', savedLevel);
+  for (const group of ['ai-side', 'pr-foe', 'pr-side']) {
+    const v = localStorage.getItem(`tj-${group}`);
+    if (v) setSeg(group, v);
   }
 
   const params = new URLSearchParams(location.search);
