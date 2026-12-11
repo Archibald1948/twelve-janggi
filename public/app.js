@@ -302,11 +302,10 @@ function createLocal(mode, level, side = 0) {
 }
 
 // ───────────── 연습 ─────────────
-// 시간 제한 없이 한 판. 둔 국면을 모두 쌓아 두고(hist), 지금 보는 국면(at)을 옮겨 가며 복기한다.
-// level이 null이면 혼자 양쪽을 다 둔다.
+// 홍과 녹을 혼자 번갈아 두며 수를 연구한다. 시간 제한 없이 한 판.
+// 둔 국면을 모두 쌓아 두고(hist), 지금 보는 국면(at)을 옮겨 가며 복기한다.
 
-function createPractice(level, side = 0) {
-  const ai = level ? 1 - side : null;
+function createPractice() {
   let first;
   let hist;
   let at;
@@ -317,40 +316,14 @@ function createPractice(level, side = 0) {
     first = Math.random() < 0.5 ? 0 : 1;
     hist = [createGame(first)];
     at = 0;
-    runner?.cancel();
   }
-
-  function push(mv) {
-    if (!isLegal(last(), mv)) return false;
-    hist.push(applyMove(last(), mv));
-    at = hist.length - 1;
-    return true;
-  }
-
-  const runner = ai === null
-    ? null
-    : createAiRunner(level, (move, key) => {
-      // 그사이 무르거나 복기하러 갔으면 버린다
-      if (key !== hist.length || !live() || last().turn !== ai) return;
-      if (push(move)) render();
-    });
   reset();
-
-  function maybeAi() {
-    if (!runner || !live()) return;
-    const g = last();
-    if (g.winner !== null || g.turn !== ai) return;
-    runner.ask(g, hist.length);
-  }
-
-  // 무르기 한 번에 내 수 하나가 없어진다. AI와 둘 때는 AI가 받아 둔 수까지 같이 없앤다.
-  const undoFloor = () => (ai !== null && hist[0].turn === ai ? 2 : 1);
 
   return {
     mode: 'practice',
-    solo: ai === null,
-    names: ai === null ? ['홍', '녹'] : aiNames(level, side),
-    me: ai === null ? null : side,
+    solo: true,
+    names: ['홍', '녹'],
+    me: null,
     get match() {
       const g = hist[at];
       return {
@@ -371,31 +344,33 @@ function createPractice(level, side = 0) {
     },
     get cursor() { return { at, total: hist.length - 1 }; },
     now: () => Date.now(),
-    controls: (p) => ai === null || p === side,
-    thinking: () => ai !== null && live() && last().winner === null && last().turn === ai,
-    canUndo: () => live() && hist.length > undoFloor(),
+    controls: () => true,
+    thinking: () => false,
+    canUndo: () => live() && hist.length > 1,
     move(mv) {
       if (!live()) return;
-      if (!push(mv)) toast('둘 수 없는 수예요.');
+      if (isLegal(last(), mv)) {
+        hist.push(applyMove(last(), mv));
+        at = hist.length - 1;
+      } else {
+        toast('둘 수 없는 수예요.');
+      }
       render();
     },
+    // 직전 수 하나를 되돌린다
     undo() {
       if (!this.canUndo()) return;
-      runner?.cancel();
       hist.pop();
-      while (ai !== null && hist.length > 1 && last().turn === ai) hist.pop();
       at = hist.length - 1;
       render();
     },
     review(to) {
-      runner?.cancel();
       at = Math.max(0, Math.min(hist.length - 1, to));
       render();
     },
     // 복기하던 국면부터 다시 둔다. 그 뒤에 둔 수는 버린다.
     resume() {
       hist = hist.slice(0, at + 1);
-      runner?.cancel();
       render();
     },
     rematch() {
@@ -404,12 +379,8 @@ function createPractice(level, side = 0) {
     },
     bonus() {},
     resign() {},
-    update() {
-      maybeAi();
-    },
-    destroy() {
-      runner?.destroy();
-    },
+    update() {},
+    destroy() {},
   };
 }
 
@@ -1159,11 +1130,9 @@ document.addEventListener('click', async (e) => {
     case 'start-ai':
       start(createLocal('ai', segValue('ai-level'), Number(segValue('ai-side'))));
       break;
-    case 'start-practice': {
-      const foe = segValue('pr-foe');
-      start(createPractice(foe === 'solo' ? null : foe, Number(segValue('pr-side'))));
+    case 'start-practice':
+      start(createPractice());
       break;
-    }
     case 'create-room': {
       const name = readName();
       if (!name) return;
@@ -1225,10 +1194,6 @@ function setSeg(group, value) {
   if (!btns.some((b) => b.dataset.value === value)) return;
   for (const b of btns) b.setAttribute('aria-checked', String(b.dataset.value === value));
   localStorage.setItem(`tj-${group}`, value);
-  // 혼자 연습할 때는 색을 고를 필요가 없다
-  if (group === 'pr-foe') {
-    for (const b of $$('[data-group="pr-side"] button')) b.disabled = value === 'solo';
-  }
 }
 
 for (const seg of $$('[data-group]')) {
@@ -1251,10 +1216,8 @@ function init() {
   // 예전에 'tj-level'에 저장한 AI 난이도도 이어 쓴다
   const savedLevel = localStorage.getItem('tj-ai-level') ?? localStorage.getItem('tj-level');
   if (savedLevel) setSeg('ai-level', savedLevel);
-  for (const group of ['ai-side', 'pr-foe', 'pr-side']) {
-    const v = localStorage.getItem(`tj-${group}`);
-    if (v) setSeg(group, v);
-  }
+  const savedSide = localStorage.getItem('tj-ai-side');
+  if (savedSide) setSeg('ai-side', savedSide);
 
   const params = new URLSearchParams(location.search);
   const room = params.get('room');
