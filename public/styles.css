@@ -256,7 +256,6 @@ button { cursor: pointer; }
   gap: 6px;
 }
 .segmented button { white-space: nowrap; }
-.segmented button:disabled { opacity: 0.4; cursor: not-allowed; }
 .seg-dot {
   width: 10px;
   height: 10px;
