@@ -49,8 +49,8 @@ function view() {
     v,
     bottom,
     top: 1 - bottom,
-    // 한 화면 대전을 세로로 두면 위쪽 사람 쪽 글자와 패널을 뒤집는다
-    faceToFace: v && ctl?.mode === 'local',
+    // 한 화면 대전과 연습을 세로로 두면 위쪽 사람 쪽 글자와 패널을 뒤집는다
+    faceToFace: v && (ctl?.mode === 'local' || ctl?.mode === 'practice'),
   };
 }
 
