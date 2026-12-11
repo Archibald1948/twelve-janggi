@@ -52,21 +52,48 @@
           <button class="btn btn-primary" data-action="start-local">시작</button>
         </article>
 
-        <article class="mode">
+        <article class="mode mode--stack">
           <div class="mode-head">
             <i class="ph-bold ph-robot"></i>
             <div>
               <h2>AI와 대결</h2>
-              <p>나는 홍, AI는 녹이에요.</p>
+              <p>내 색과 난이도를 고르고 3판 2선승으로 겨뤄요.</p>
             </div>
           </div>
           <div class="mode-row">
-            <div class="segmented" role="radiogroup" aria-label="AI 난이도">
-              <button role="radio" aria-checked="false" data-level="easy">쉬움</button>
-              <button role="radio" aria-checked="true" data-level="normal">보통</button>
-              <button role="radio" aria-checked="false" data-level="hard">어려움</button>
+            <div class="segmented" role="radiogroup" aria-label="내 색" data-group="ai-side">
+              <button role="radio" aria-checked="true" data-value="0"><span class="seg-dot" data-team="0"></span>홍</button>
+              <button role="radio" aria-checked="false" data-value="1"><span class="seg-dot" data-team="1"></span>녹</button>
+            </div>
+            <div class="segmented" role="radiogroup" aria-label="AI 난이도" data-group="ai-level">
+              <button role="radio" aria-checked="false" data-value="easy">쉬움</button>
+              <button role="radio" aria-checked="true" data-value="normal">보통</button>
+              <button role="radio" aria-checked="false" data-value="hard">어려움</button>
             </div>
             <button class="btn btn-primary" data-action="start-ai">시작</button>
+          </div>
+        </article>
+
+        <article class="mode mode--stack">
+          <div class="mode-head">
+            <i class="ph-bold ph-graduation-cap"></i>
+            <div>
+              <h2>연습</h2>
+              <p>시간 제한 없이 한 판. 수를 무르고, 둔 수를 처음부터 다시 볼 수 있어요.</p>
+            </div>
+          </div>
+          <div class="mode-row">
+            <div class="segmented" role="radiogroup" aria-label="연습 상대" data-group="pr-foe">
+              <button role="radio" aria-checked="false" data-value="solo">혼자</button>
+              <button role="radio" aria-checked="false" data-value="easy">쉬움</button>
+              <button role="radio" aria-checked="true" data-value="normal">보통</button>
+              <button role="radio" aria-checked="false" data-value="hard">어려움</button>
+            </div>
+            <div class="segmented" role="radiogroup" aria-label="연습에서 내 색" data-group="pr-side">
+              <button role="radio" aria-checked="true" data-value="0"><span class="seg-dot" data-team="0"></span>홍</button>
+              <button role="radio" aria-checked="false" data-value="1"><span class="seg-dot" data-team="1"></span>녹</button>
+            </div>
+            <button class="btn btn-primary" data-action="start-practice">시작</button>
           </div>
         </article>
 
@@ -121,6 +148,20 @@
       <div class="board-area">
         <div class="board" id="board" role="grid" aria-label="십이장기 판"></div>
         <p class="status" id="status" aria-live="polite"></p>
+        <div class="practice-bar" id="practice-bar" hidden>
+          <div class="replay" role="group" aria-label="복기">
+            <button class="icon-btn" data-review="first" aria-label="처음 국면"><i class="ph-bold ph-skip-back"></i></button>
+            <button class="icon-btn" data-review="prev" aria-label="이전 수"><i class="ph-bold ph-caret-left"></i></button>
+            <span class="ply-count" id="ply-count" aria-live="polite">0 / 0</span>
+            <button class="icon-btn" data-review="next" aria-label="다음 수"><i class="ph-bold ph-caret-right"></i></button>
+            <button class="icon-btn" data-review="last" aria-label="마지막 국면"><i class="ph-bold ph-skip-forward"></i></button>
+          </div>
+          <div class="practice-actions">
+            <button class="btn btn-ghost" data-practice="undo"><i class="ph-bold ph-arrow-u-up-left"></i>무르기</button>
+            <button class="btn btn-primary" data-practice="resume" hidden><i class="ph-bold ph-play"></i>여기서 이어 두기</button>
+            <button class="btn btn-ghost" data-practice="restart"><i class="ph-bold ph-arrow-counter-clockwise"></i>새 판</button>
+          </div>
+        </div>
       </div>
       <aside class="side" data-side="1"></aside>
     </section>
@@ -150,6 +191,7 @@
         <li>같은 국면(판, 포로, 차례가 모두 같음)이 세 번 나오면 그 판은 무승부예요. 점수 없이 선후공을 바꿔 다음 판을 둬요.</li>
         <li>한 턴은 60초예요. 시간을 넘기면 그 판은 져요. 판마다 한 번, 내 차례에 +60초를 쓸 수 있어요.</li>
         <li>먼저 두 판을 이기면 경기에서 이겨요. 이 게임은 후공이 유리해서, 1판 선공은 무작위로 정하고 2판은 선후공을 바꿔요. 3판은 2판에 진 쪽이 후공을 가져가요.</li>
+        <li>연습에서는 시간 제한도, 무승부도 없이 한 판을 둬요. 무르기로 내 수를 되돌리고, 화살표로 처음부터 복기하다가 원하는 국면에서 이어 둘 수 있어요.</li>
       </ul>
     </div>
   </dialog>
